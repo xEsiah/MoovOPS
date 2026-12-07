@@ -22,10 +22,11 @@ function idempotent(arr) {
 module.exports = { validateStation, validateTemp, idempotent };
 
 const db = {
-  host: process.env.DB_HOST || "localhost0",
-  user: process.env.DB_USER || "moov_worker",
-  password: process.env.DB_PASSWORD || "",
-  database: process.env.DB_NAME || "moovops",
+  host: process.env.DB_HOST,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  allowPublicKeyRetrieval: true,
 };
 
 async function fetchJson(url) {
@@ -50,15 +51,20 @@ async function run() {
       ]);
       const stations = bikes.network.stations;
       for (const s of stations) {
-        if (!s.free_bikes || s.free_bikes === 0) continue;
-        await conn.execute(
-          "INSERT IGNORE INTO stations (id, name, lat, lon) VALUES (?,?,?,?)",
-          [s.id, s.name, s.latitude, s.longitude],
-        );
-        await conn.execute(
-          "INSERT INTO historique_dispo (id_station, velos_dispo, temperature_actuelle, date) VALUES (?,?,?,NOW())",
-          [s.id, s.free_bikes, temp],
-        );
+        try {
+          if (!s.free_bikes || s.free_bikes === 0) continue;
+          if (!validateStation(s) || !validateTemp(temp)) continue;
+          await conn.execute(
+            "INSERT IGNORE INTO stations (id, name, lat, lon) VALUES (?,?,?,?)",
+            [s.id, s.name, s.latitude, s.longitude],
+          );
+          await conn.execute(
+            "INSERT INTO historique_dispo (id_station, velos_dispo, temperature_actuelle, date) VALUES (?,?,?,NOW())",
+            [s.id, s.free_bikes, temp],
+          );
+        } catch (e) {
+          console.error(e.message);
+        }
       }
     } finally {
       await conn.end();
